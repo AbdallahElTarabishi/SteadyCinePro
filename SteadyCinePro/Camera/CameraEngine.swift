@@ -75,6 +75,13 @@ final class CameraEngine: NSObject, ObservableObject {
         super.init()
         refreshStorageInfo()
         loadRecordedClips()
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(deviceOrientationDidChange),
+            name: UIDevice.orientationDidChangeNotification,
+            object: nil
+        )
     }
 
     // MARK: - Lifecycle & Permissions
@@ -102,6 +109,7 @@ final class CameraEngine: NSObject, ObservableObject {
     }
 
     private func configureSession() {
+        let initialRotationAngle = Self.rotationAngle(for: UIDevice.current.orientation) ?? 90
         sessionQueue.async { [weak self] in
             guard let self else { return }
             self.session.beginConfiguration()
@@ -161,6 +169,7 @@ final class CameraEngine: NSObject, ObservableObject {
             }
 
             self.session.commitConfiguration()
+            self.applyRotationAngle(initialRotationAngle)
             self.applyActiveDeviceFormatAndCodec()
 
             if !self.session.isRunning {
@@ -507,21 +516,46 @@ final class CameraEngine: NSObject, ObservableObject {
     func captureStillPhoto() async -> UIImage? {
         await withCheckedContinuation { continuation in
             self.photoContinuation = continuation
+            if let connection = photoOutput.connection(with: .video) {
+                updateConnectionOrientation(connection)
+            }
             let settings = AVCapturePhotoSettings()
             photoOutput.capturePhoto(with: settings, delegate: self)
         }
     }
 
     private func updateConnectionOrientation(_ connection: AVCaptureConnection) {
-        let angle: CGFloat
-        switch UIDevice.current.orientation {
-        case .landscapeLeft: angle = 0
-        case .landscapeRight: angle = 180
-        case .portraitUpsideDown: angle = 270
-        default: angle = 90
-        }
+        guard let angle = Self.rotationAngle(for: UIDevice.current.orientation) else { return }
         if connection.isVideoRotationAngleSupported(angle) {
             connection.videoRotationAngle = angle
+        }
+    }
+
+    @objc private func deviceOrientationDidChange() {
+        guard let angle = Self.rotationAngle(for: UIDevice.current.orientation) else { return }
+        sessionQueue.async { [weak self] in
+            self?.applyRotationAngle(angle)
+        }
+    }
+
+    private func applyRotationAngle(_ angle: CGFloat) {
+        let connections = [
+            videoDataOutput.connection(with: .video),
+            movieFileOutput.connection(with: .video),
+            photoOutput.connection(with: .video)
+        ]
+        for connection in connections.compactMap({ $0 }) where connection.isVideoRotationAngleSupported(angle) {
+            connection.videoRotationAngle = angle
+        }
+    }
+
+    private static func rotationAngle(for orientation: UIDeviceOrientation) -> CGFloat? {
+        switch orientation {
+        case .portrait: return 90
+        case .portraitUpsideDown: return 270
+        case .landscapeRight: return 0
+        case .landscapeLeft: return 180
+        default: return nil
         }
     }
 
