@@ -1,0 +1,65 @@
+name: Build iOS App (Unsigned IPA)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 16
+        run: |
+          if [ -d "/Applications/Xcode_16.2.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_16.2.app/Contents/Developer
+          elif [ -d "/Applications/Xcode_16.1.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_16.1.app/Contents/Developer
+          fi
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Build Unsigned Archive
+        run: |
+          xcodebuild -project SteadyCinePro.xcodeproj \
+            -scheme SteadyCinePro \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -archivePath build/SteadyCinePro.xcarchive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            archive
+
+      - name: Package Unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -r build/SteadyCinePro.xcarchive/Products/Applications/SteadyCinePro.app Payload/
+          zip -r SteadyCinePro-unsigned.ipa Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SteadyCinePro-unsigned-ipa
+          path: SteadyCinePro-unsigned.ipa
+
+      - name: Publish to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "v1.0.0" SteadyCinePro-unsigned.ipa \
+            --title "SteadyCine Pro v1.0.0 (Unsigned IPA)" \
+            --notes "Unsigned iOS IPA built on macOS for Hohem iSteady X3 SE. Install via Sideloadly or AltStore." \
+          || gh release upload "v1.0.0" SteadyCinePro-unsigned.ipa --clobber

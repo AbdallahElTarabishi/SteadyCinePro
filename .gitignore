@@ -1,0 +1,7 @@
+.DS_Store
+build/
+DerivedData/
+*.xcodeproj/
+!*.xcodeproj/project.pbxproj
+*.ipa
+Payload/

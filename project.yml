@@ -1,0 +1,54 @@
+name: SteadyCinePro
+options:
+  bundleIdPrefix: com.steadycine
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    TARGETED_DEVICE_FAMILY: "1" # iPhone
+    SUPPORTS_MACCATALYST: NO
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+targets:
+  SteadyCinePro:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: SteadyCinePro
+    info:
+      path: SteadyCinePro/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: SteadyCine Pro
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        UILaunchScreen:
+          UIColorName: ""
+        UIRequiresFullScreen: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationLandscapeRight
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationPortrait
+        NSCameraUsageDescription: "SteadyCine Pro needs camera access for pro cinema video recording, manual exposure, Apple Log, and AI subject tracking."
+        NSMicrophoneUsageDescription: "SteadyCine Pro needs microphone access for high-bitrate audio recording and dual-channel metering."
+        NSPhotoLibraryAddUsageDescription: "SteadyCine Pro saves recorded ProRes/HEVC clips, timelapse sequences, and panoramas to your Photo Library."
+        NSPhotoLibraryUsageDescription: "SteadyCine Pro lets you review, play back, and trim your recorded clips."
+        NSBluetoothAlwaysUsageDescription: "SteadyCine Pro connects to your Hohem iSteady X3 SE gimbal and magnetic remote over Bluetooth Low Energy."
+        NSLocalNetworkUsageDescription: "SteadyCine Pro uses the local network for wireless multi-camera remote monitoring."
+        NSBonjourServices:
+          - "_steadycine-cam._tcp"
+          - "_steadycine-cam._udp"
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportsDocumentBrowser: true
+        LSSupportsOpeningDocumentsInPlace: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.steadycine.pro
+        INFOPLIST_FILE: SteadyCinePro/Resources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
