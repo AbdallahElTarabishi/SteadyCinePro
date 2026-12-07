@@ -84,6 +84,16 @@ final class CameraEngine: NSObject, ObservableObject {
         )
     }
 
+    deinit {
+        recordingTimer?.invalidate()
+        rackFocusTimer?.invalidate()
+        NotificationCenter.default.removeObserver(self)
+        UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        if session.isRunning {
+            session.stopRunning()
+        }
+    }
+
     // MARK: - Lifecycle & Permissions
     func requestPermissionsAndStart() async {
         let videoStatus = AVCaptureDevice.authorizationStatus(for: .video)
@@ -110,13 +120,14 @@ final class CameraEngine: NSObject, ObservableObject {
 
     private func configureSession() {
         let initialRotationAngle = Self.rotationAngle(for: UIDevice.current.orientation) ?? 90
+        let lens = activeLens
         sessionQueue.async { [weak self] in
             guard let self else { return }
             self.session.beginConfiguration()
             self.session.sessionPreset = .inputPriority
 
             // Video Input
-            if let device = self.discoverDevice(for: self.activeLens) {
+            if let device = self.discoverDevice(for: lens) {
                 do {
                     let input = try AVCaptureDeviceInput(device: device)
                     if self.session.canAddInput(input) {
@@ -244,6 +255,8 @@ final class CameraEngine: NSObject, ObservableObject {
         let targetDims = resolution.dimensions
         let targetFPS = Double(frameRate.rawValue)
         let wantedColor = colorSpace
+        let currentCodec = codec
+        let isStabEnabled = stabilizationEnabled
 
         // Pick best matching format
         let matchingFormats = device.formats.filter { format in
@@ -298,10 +311,10 @@ final class CameraEngine: NSObject, ObservableObject {
         // Apply video connection settings (stabilization + codec)
         if let connection = movieFileOutput.connection(with: .video) {
             if connection.isVideoStabilizationSupported {
-                connection.preferredVideoStabilizationMode = stabilizationEnabled ? .cinematic : .off
+                connection.preferredVideoStabilizationMode = isStabEnabled ? .cinematic : .off
             }
             let availableCodecs = movieFileOutput.availableVideoCodecTypes
-            let desiredCodec = codec.avCodecType
+            let desiredCodec = currentCodec.avCodecType
             if availableCodecs.contains(desiredCodec) {
                 movieFileOutput.setOutputSettings([AVVideoCodecKey: desiredCodec], for: connection)
             } else if availableCodecs.contains(.hevc) {
@@ -326,19 +339,22 @@ final class CameraEngine: NSObject, ObservableObject {
 
     // MARK: - Manual Exposure / WB / Focus / Servo Zoom
     func applyExposureSettings() {
+        let isAuto = autoExposure
+        let iso = isoValue
+        let shutter = shutterSpeedSeconds
         sessionQueue.async { [weak self] in
             guard let self, let device = self.activeDevice else { return }
             do {
                 try device.lockForConfiguration()
-                if self.autoExposure {
+                if isAuto {
                     if device.isExposureModeSupported(.continuousAutoExposure) {
                         device.exposureMode = .continuousAutoExposure
                     }
                 } else if device.isExposureModeSupported(.custom) {
-                    let clampedISO = max(device.activeFormat.minISO, min(device.activeFormat.maxISO, self.isoValue))
+                    let clampedISO = max(device.activeFormat.minISO, min(device.activeFormat.maxISO, iso))
                     let minDur = CMTimeGetSeconds(device.activeFormat.minExposureDuration)
                     let maxDur = CMTimeGetSeconds(device.activeFormat.maxExposureDuration)
-                    let clampedSec = max(minDur, min(maxDur, self.shutterSpeedSeconds))
+                    let clampedSec = max(minDur, min(maxDur, shutter))
                     let duration = CMTimeMakeWithSeconds(clampedSec, preferredTimescale: 1_000_000)
                     device.setExposureModeCustom(duration: duration, iso: clampedISO)
                 }
@@ -348,18 +364,21 @@ final class CameraEngine: NSObject, ObservableObject {
     }
 
     func applyWhiteBalanceSettings() {
+        let isAuto = autoWhiteBalance
+        let k = kelvin
+        let t = tint
         sessionQueue.async { [weak self] in
             guard let self, let device = self.activeDevice else { return }
             do {
                 try device.lockForConfiguration()
-                if self.autoWhiteBalance {
+                if isAuto {
                     if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
                         device.whiteBalanceMode = .continuousAutoWhiteBalance
                     }
                 } else if device.isWhiteBalanceModeSupported(.locked) {
                     let tempAndTint = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
-                        temperature: self.kelvin,
-                        tint: self.tint
+                        temperature: k,
+                        tint: t
                     )
                     var gains = device.deviceWhiteBalanceGains(for: tempAndTint)
                     let maxGain = device.maxWhiteBalanceGain
@@ -374,17 +393,19 @@ final class CameraEngine: NSObject, ObservableObject {
     }
 
     func applyFocusSettings() {
+        let isAuto = autoFocus
+        let pos = focusPosition
         sessionQueue.async { [weak self] in
             guard let self, let device = self.activeDevice else { return }
             do {
                 try device.lockForConfiguration()
-                if self.autoFocus {
+                if isAuto {
                     if device.isFocusModeSupported(.continuousAutoFocus) {
                         device.focusMode = .continuousAutoFocus
                     }
                 } else if device.isFocusModeSupported(.locked) {
-                    let pos = max(0.0, min(1.0, self.focusPosition))
-                    device.setFocusModeLocked(lensPosition: pos)
+                    let clamped = max(0.0, min(1.0, pos))
+                    device.setFocusModeLocked(lensPosition: clamped)
                 }
                 device.unlockForConfiguration()
             } catch { }
@@ -392,6 +413,7 @@ final class CameraEngine: NSObject, ObservableObject {
     }
 
     func tapToFocusAndExpose(at normalizedPoint: CGPoint) {
+        let isAutoExp = autoExposure
         sessionQueue.async { [weak self] in
             guard let self, let device = self.activeDevice else { return }
             do {
@@ -400,7 +422,7 @@ final class CameraEngine: NSObject, ObservableObject {
                     device.focusPointOfInterest = normalizedPoint
                     device.focusMode = .autoFocus
                 }
-                if self.autoExposure && device.isExposurePointOfInterestSupported {
+                if isAutoExp && device.isExposurePointOfInterestSupported {
                     device.exposurePointOfInterest = normalizedPoint
                     device.exposureMode = .autoExpose
                 }
@@ -581,6 +603,9 @@ final class CameraEngine: NSObject, ObservableObject {
             options: [.skipsHiddenFiles]
         ) else { return }
 
+        let currentResolution = resolution.shortLabel
+        let currentFPS = frameRate.rawValue
+
         let items: [RecordedClipItem] = urls.compactMap { url in
             let ext = url.pathExtension.lowercased()
             guard ext == "mov" || ext == "mp4" else { return nil }
@@ -594,8 +619,8 @@ final class CameraEngine: NSObject, ObservableObject {
                 durationSeconds: seconds.isFinite ? seconds : 0,
                 fileSizeBytes: Int64(vals?.fileSize ?? 0),
                 codecLabel: ext == "mov" ? "ProRes" : "HEVC/H264",
-                resolutionLabel: resolution.shortLabel,
-                fps: frameRate.rawValue
+                resolutionLabel: currentResolution,
+                fps: currentFPS
             )
         }.sorted { $0.createdAt > $1.createdAt }
 
@@ -629,6 +654,7 @@ extension CameraEngine: AVCaptureFileOutputRecordingDelegate {
         Task { @MainActor in
             self.isRecording = false
             self.recordingTimer?.invalidate()
+            self.recordingTimer = nil
             self.refreshStorageInfo()
             self.loadRecordedClips()
 

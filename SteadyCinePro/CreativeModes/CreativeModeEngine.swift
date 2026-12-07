@@ -71,6 +71,10 @@ final class CreativeModeEngine: ObservableObject {
 
     private var sequenceTask: Task<Void, Never>?
 
+    deinit {
+        sequenceTask?.cancel()
+    }
+
     func startDollyZoom(camera: CameraEngine) {
         stopSequence()
         activeMode = .dollyZoom

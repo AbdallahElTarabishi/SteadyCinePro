@@ -35,6 +35,10 @@ final class AppCoordinator: ObservableObject {
         forwardChildObjectChanges()
     }
 
+    deinit {
+        motionManager.stopDeviceMotionUpdates()
+    }
+
     private func forwardChildObjectChanges() {
         [
             camera.objectWillChange,

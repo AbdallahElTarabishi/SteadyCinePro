@@ -4,25 +4,15 @@ import UniformTypeIdentifiers
 struct MainCinemaView: View {
     @StateObject private var coordinator = AppCoordinator()
     @State private var selectedPopup: HUDPopupType? = nil
-    @State private var lastPinchZoom: CGFloat = 1.0
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
             // Live Metal / CoreImage Camera Monitor
+            // (Pinch zoom & object selection gestures live on MonitoringOverlayView above)
             MetalPreviewView(pipeline: coordinator.monitoring)
                 .ignoresSafeArea()
-                .gesture(
-                    MagnificationGesture()
-                        .onChanged { scale in
-                            let newZoom = lastPinchZoom * scale
-                            coordinator.camera.setZoom(factor: newZoom)
-                        }
-                        .onEnded { _ in
-                            lastPinchZoom = coordinator.camera.zoomFactor
-                        }
-                )
 
             // Red Tally Border when Recording (Blackmagic & Final Cut Pro style)
             if coordinator.camera.isRecording {
@@ -76,6 +66,18 @@ struct MainCinemaView: View {
                 if !coordinator.cleanUIHideControls {
                     BottomControlDock(coordinator: coordinator, selectedPopup: $selectedPopup)
                 }
+            }
+
+            // Vertical Side Zoom Slider (Blackmagic / Final Cut style)
+            if !coordinator.cleanUIHideControls {
+                SideZoomSlider(
+                    zoomFactor: Binding(
+                        get: { coordinator.camera.zoomFactor },
+                        set: { coordinator.camera.setZoom(factor: $0) }
+                    ),
+                    minZoom: 1.0,
+                    maxZoom: max(2.0, coordinator.camera.maxZoomFactor)
+                )
             }
         }
         .onHardwareShutter {

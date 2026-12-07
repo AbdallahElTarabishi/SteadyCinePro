@@ -20,11 +20,35 @@ struct GimbalProtocolProfile: Codable {
         GimbalCommandKey.rollRight.rawValue: "AA 03 03 20 8D",
         GimbalCommandKey.stopMotors.rawValue: "AA 03 00 00 A9",
         GimbalCommandKey.calibrate6Axis.rawValue: "AA 04 01 00 AE",
-        GimbalCommandKey.fillLightToggle.rawValue: "AA 05 01 00 AF"
+        GimbalCommandKey.fillLightToggle.rawValue: "AA 05 01 00 AF",
+        GimbalCommandKey.fillLightBrightness.rawValue: "AA 05 02 PP QQ",
+        GimbalCommandKey.setPanSpeed.rawValue: "AA 06 01 PP QQ",
+        GimbalCommandKey.setTiltSpeed.rawValue: "AA 06 02 PP QQ",
+        GimbalCommandKey.setRollSpeed.rawValue: "AA 06 03 PP QQ",
+        GimbalCommandKey.setMotorStrength.rawValue: "AA 06 04 PP QQ",
+        GimbalCommandKey.setFollowSpeed.rawValue: "AA 06 05 PP QQ",
+        GimbalCommandKey.requestBattery.rawValue: "AA 07 01 00 AD",
+        GimbalCommandKey.requestAttitude.rawValue: "AA 07 02 00 AE",
+        GimbalCommandKey.sleep.rawValue: "AA 08 01 00 AF",
+        GimbalCommandKey.wake.rawValue: "AA 08 02 00 B0"
     ]
 
+    /// Returns the raw (possibly templated) hex for a command key.
     func data(for key: GimbalCommandKey) -> Data? {
         guard let hex = hexCommands[key.rawValue] else { return nil }
+        return Data.fromHexString(hex)
+    }
+
+    /// Builds a parameterized command by substituting PP/QQ placeholders with the
+    /// normalized 0...1 value encoded as two bytes (high + low).
+    func data(for key: GimbalCommandKey, parameter: Double) -> Data? {
+        guard let template = hexCommands[key.rawValue] else { return nil }
+        let clamped = max(0.0, min(1.0, parameter))
+        // Map 0...1 → 0...255
+        let value = UInt8(clamped * 255.0)
+        let hex = template
+            .replacingOccurrences(of: "PP", with: String(format: "%02X", value))
+            .replacingOccurrences(of: "QQ", with: "00")
         return Data.fromHexString(hex)
     }
 }

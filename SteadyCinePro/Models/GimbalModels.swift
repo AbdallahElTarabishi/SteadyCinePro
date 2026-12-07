@@ -65,12 +65,18 @@ enum GimbalConnectionState: Equatable {
 struct GimbalTuningSettings: Codable {
     var panSpeed: Double = 0.65       // 0.1 - 1.0
     var tiltSpeed: Double = 0.55      // 0.1 - 1.0
+    var rollSpeed: Double = 0.40      // 0.1 - 1.0
     var deadzone: Double = 0.08       // 0.0 - 0.3
     var smoothness: Double = 0.72     // 0.1 - 1.0
+    var motorStrength: Double = 0.75  // 0.1 - 1.0 (stiffness)
     var invertPan: Bool = false
     var invertTilt: Bool = false
+    var invertRoll: Bool = false
     var startupOrientation: GimbalStartupOrientation = .landscape
     var autoTrackEnabled: Bool = true
+    var followSpeed: Double = 0.6     // 0.1 - 1.0 (how fast axes follow in PF/PTF)
+    var fillLightBrightness: Double = 0.5 // 0.0 - 1.0
+    var fillLightEnabled: Bool = false
 }
 
 enum GimbalCommandKey: String, CaseIterable, Identifiable, Codable {
@@ -90,6 +96,16 @@ enum GimbalCommandKey: String, CaseIterable, Identifiable, Codable {
     case stopMotors = "stop_motors"
     case calibrate6Axis = "calibrate_6axis"
     case fillLightToggle = "fill_light_toggle"
+    case fillLightBrightness = "fill_light_brightness"
+    case setPanSpeed = "set_pan_speed"
+    case setTiltSpeed = "set_tilt_speed"
+    case setRollSpeed = "set_roll_speed"
+    case setMotorStrength = "set_motor_strength"
+    case setFollowSpeed = "set_follow_speed"
+    case requestBattery = "request_battery"
+    case requestAttitude = "request_attitude"
+    case sleep = "sleep"
+    case wake = "wake"
 
     var id: String { rawValue }
 
@@ -111,6 +127,27 @@ enum GimbalCommandKey: String, CaseIterable, Identifiable, Codable {
         case .stopMotors: return "Stop Joystick Motion"
         case .calibrate6Axis: return "Start 6-Side Calibration"
         case .fillLightToggle: return "Toggle Magnetic Fill Light"
+        case .fillLightBrightness: return "Set Fill Light Brightness"
+        case .setPanSpeed: return "Set Pan Speed"
+        case .setTiltSpeed: return "Set Tilt Speed"
+        case .setRollSpeed: return "Set Roll Speed"
+        case .setMotorStrength: return "Set Motor Strength"
+        case .setFollowSpeed: return "Set Follow Speed"
+        case .requestBattery: return "Request Battery Level"
+        case .requestAttitude: return "Request Attitude (Pan/Tilt/Roll)"
+        case .sleep: return "Sleep Gimbal"
+        case .wake: return "Wake Gimbal"
+        }
+    }
+
+    /// Whether the command carries a variable payload (e.g. speed, brightness).
+    var isParameterized: Bool {
+        switch self {
+        case .setPanSpeed, .setTiltSpeed, .setRollSpeed,
+             .setMotorStrength, .setFollowSpeed, .fillLightBrightness:
+            return true
+        default:
+            return false
         }
     }
 }

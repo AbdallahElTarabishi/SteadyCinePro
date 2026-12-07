@@ -12,6 +12,13 @@ enum TrackingMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum TrackingStatus: String {
+    case idle = "Idle"
+    case searching = "Searching…"
+    case locked = "Locked"
+    case lost = "Lost"
+}
+
 enum DetectedHandGesture: String {
     case none = ""
     case openPalm = "Palm (Rec)"
@@ -27,6 +34,9 @@ final class VisionTrackingEngine: ObservableObject {
     @Published var tiltError: Double = 0.0
     @Published var lastGesture: DetectedHandGesture = .none
     @Published var gestureCountdownText: String? = nil
+    @Published var status: TrackingStatus = .idle
+    @Published var detectionFPS: Int = 0
+    @Published var lastError: String? = nil
 
     var onGestureRecordToggle: (() -> Void)?
     var onGestureTrackingToggle: (() -> Void)?
@@ -34,21 +44,38 @@ final class VisionTrackingEngine: ObservableObject {
     private nonisolated(unsafe) let sequenceHandler = VNSequenceRequestHandler()
     private nonisolated(unsafe) var objectObservation: VNDetectedObjectObservation?
     private nonisolated(unsafe) var frameCounter = 0
+    private nonisolated(unsafe) var detectionFrameCounter = 0
     private nonisolated(unsafe) var lastGestureTriggerTime: Date = .distantPast
+    private nonisolated(unsafe) var lastDetectionTime: Date = .distantPast
     private var countdownTask: Task<Void, Never>?
 
+    /// User-drawn selection rectangle while dragging (in Vision normalized coords, bottom-left origin).
+    @Published var selectionRectNormalized: CGRect? = nil
+    @Published var isSelecting: Bool = false
+
     func selectObjectToTrack(normalizedVisionRect: CGRect) {
+        let clamped = normalizedVisionRect.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard clamped.width > 0.02, clamped.height > 0.02 else {
+            lastError = "Selection too small"
+            return
+        }
         mode = .object
-        objectObservation = VNDetectedObjectObservation(boundingBox: normalizedVisionRect)
-        trackedRectNormalized = normalizedVisionRect
+        objectObservation = VNDetectedObjectObservation(boundingBox: clamped)
+        trackedRectNormalized = clamped
+        status = .searching
+        lastError = nil
     }
 
     func clearTracking() {
         mode = .off
         objectObservation = nil
         trackedRectNormalized = nil
+        selectionRectNormalized = nil
+        isSelecting = false
         panError = 0
         tiltError = 0
+        status = .idle
+        lastError = nil
     }
 
     nonisolated func processFrame(
@@ -57,26 +84,59 @@ final class VisionTrackingEngine: ObservableObject {
         gesturesEnabled: Bool
     ) {
         frameCounter += 1
+        // Process at ~30fps effective (every other frame) to save power
         guard frameCounter % 2 == 0,
               let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
             return
         }
 
+        detectionFrameCounter += 1
+        let now = Date()
+        let elapsed = now.timeIntervalSince(lastDetectionTime)
+        if elapsed >= 1.0 {
+            let fps = Int(Double(detectionFrameCounter) / elapsed)
+            Task { @MainActor in self.detectionFPS = fps }
+            detectionFrameCounter = 0
+            lastDetectionTime = now
+        }
+
         // 1. Face or Object Tracking
         if activeMode == .face {
             let faceReq = VNDetectFaceRectanglesRequest()
-            try? sequenceHandler.perform([faceReq], on: pixelBuffer, orientation: .right)
-            let box = faceReq.results?.first?.boundingBox
-            updateTrackingResult(box: box)
+            faceReq.revision = VNDetectFaceRectanglesRequestRevision1
+            do {
+                try sequenceHandler.perform([faceReq], on: pixelBuffer, orientation: .right)
+                let box = faceReq.results?.first?.boundingBox
+                if box != nil {
+                    Task { @MainActor in self.status = .locked }
+                } else {
+                    Task { @MainActor in self.status = .searching }
+                }
+                updateTrackingResult(box: box)
+            } catch {
+                Task { @MainActor in
+                    self.lastError = "Face detect: \(error.localizedDescription)"
+                    self.status = .lost
+                }
+            }
         } else if activeMode == .object, let obs = objectObservation {
             let trackReq = VNTrackObjectRequest(detectedObjectObservation: obs)
             trackReq.trackingLevel = .accurate
-            try? sequenceHandler.perform([trackReq], on: pixelBuffer, orientation: .right)
-            if let result = trackReq.results?.first as? VNDetectedObjectObservation, result.confidence > 0.3 {
-                objectObservation = result
-                updateTrackingResult(box: result.boundingBox)
-            } else {
-                updateTrackingResult(box: nil)
+            do {
+                try sequenceHandler.perform([trackReq], on: pixelBuffer, orientation: .right)
+                if let result = trackReq.results?.first as? VNDetectedObjectObservation, result.confidence > 0.3 {
+                    objectObservation = result
+                    updateTrackingResult(box: result.boundingBox)
+                    Task { @MainActor in self.status = .locked }
+                } else {
+                    updateTrackingResult(box: nil)
+                    Task { @MainActor in self.status = .lost }
+                }
+            } catch {
+                Task { @MainActor in
+                    self.lastError = "Track: \(error.localizedDescription)"
+                    self.status = .lost
+                }
             }
         } else {
             Task { @MainActor in
