@@ -36,7 +36,7 @@ final class AudioMeter {
             blockBufferAllocator: nil,
             blockBufferMemoryAllocator: nil,
             flags: 0,
-            audioBufferListOut: &blockBuffer
+            blockBufferOut: &blockBuffer
         )
 
         guard status == noErr,

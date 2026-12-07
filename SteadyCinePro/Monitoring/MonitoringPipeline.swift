@@ -10,7 +10,7 @@ final class MonitoringPipeline: ObservableObject {
     @Published var availableLUTs: [CubeLUT] = CubeLUTParser.builtInLUTs()
     @Published var histogramBins: [Float] = Array(repeating: 0, count: 48)
 
-    let mtlDevice: MTLDevice?
+    nonisolated(unsafe) let mtlDevice: MTLDevice?
     nonisolated(unsafe) let ciContext: CIContext
 
     private nonisolated(unsafe) var falseColorLUT: CubeLUT = CubeLUTParser.generateFalseColorLUT()

@@ -67,7 +67,7 @@ struct MetalPreviewView: UIViewRepresentable {
                 mtlTextureProvider: { drawable.texture }
             )
 
-            try? pipeline.ciContext.startTask(toRender: centered, to: destination)
+            _ = try? pipeline.ciContext.startTask(toRender: centered, to: destination)
             commandBuffer.present(drawable)
             commandBuffer.commit()
         }
