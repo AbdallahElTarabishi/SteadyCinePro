@@ -15,18 +15,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select Xcode
+      - name: Check Active Xcode
         run: |
-          # Use Xcode 16.4 (the macOS-15 image default). Unlike Xcode 16.2, the
-          # matching iOS 18.5 simulator runtime is installed on the runner, which
-          # actool needs while compiling Assets.xcassets.
-          if [ -d "/Applications/Xcode_16.4.app" ]; then
-            sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
-          elif [ -d "/Applications/Xcode_16.3.app" ]; then
-            sudo xcode-select -s /Applications/Xcode_16.3.app/Contents/Developer
-          fi
+          ls -d /Applications/Xcode*.app || true
+          xcode-select -p
           xcodebuild -version
-          xcrun simctl list runtimes | grep -i "iOS" || true
 
       - name: Install XcodeGen
         run: brew install xcodegen
